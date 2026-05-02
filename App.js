@@ -7,13 +7,43 @@ import LoginScreen from './screens/LoginScreen';
 import DashboardScreen from './screens/DashboardScreen';
 import HistoryScreen from './screens/HistoryScreen';
 import ComplaintsScreen from './screens/ComplaintsScreen';
+import { Ionicons } from '@expo/vector-icons';
 
 const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 function MainTabs() {
   return (
-    <Tab.Navigator>
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        tabBarIcon: ({ focused, color, size }) => {
+          let iconName;
+          if (route.name === 'Dashboard') {
+            iconName = focused ? 'home' : 'home-outline';
+          } else if (route.name === 'History') {
+            iconName = focused ? 'list' : 'list-outline';
+          } else if (route.name === 'Complaints') {
+            iconName = focused ? 'chatbubble' : 'chatbubble-outline';
+          }
+          // You can use Ionicons as shown, or MaterialIcons: import { MaterialIcons } from '@expo/vector-icons';
+          return <Ionicons name={iconName} size={size} color={color} />;
+        },
+        tabBarActiveTintColor: '#27ae60',      // active icon color
+        tabBarInactiveTintColor: '#888888',    // inactive icon color
+        tabBarStyle: {
+          backgroundColor: '#1e1e1e',          // darkish background
+          borderTopWidth: 0,
+          height: 55,
+          paddingBottom: 5,
+        },
+        tabBarLabelStyle: {
+          fontSize: 12,
+          fontWeight: '500',
+          marginBottom: 4,
+        },
+        headerShown: false,                   // hide header for each tab screen
+      })}
+    >
       <Tab.Screen name="Dashboard" component={DashboardScreen} />
       <Tab.Screen name="History" component={HistoryScreen} />
       <Tab.Screen name="Complaints" component={ComplaintsScreen} />

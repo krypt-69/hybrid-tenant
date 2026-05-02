@@ -12,14 +12,14 @@ export type TenantData = {
   monthlyRent: number;
   balance: number;
   propertyId: string;
-  userId: string;
+  landlordId: string;   // ✅ changed from userId
   status: string;
 };
 
 type AuthContextType = {
   tenant: TenantData | null;
   isLoading: boolean;
-  login: (phone: string, room: string) => Promise<{ success: boolean; error?: string }>;
+  login: (phone: string, password: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
 };
 
@@ -27,9 +27,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const useAuth = () => {
   const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!context) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 };
 
@@ -37,17 +35,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [tenant, setTenant] = useState<TenantData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Check for stored tenant data on app start
   useEffect(() => {
     loadStoredTenant();
   }, []);
 
   const loadStoredTenant = async () => {
     try {
-      const storedTenant = await AsyncStorage.getItem('tenantData');
-      if (storedTenant) {
-        setTenant(JSON.parse(storedTenant));
-      }
+      const stored = await AsyncStorage.getItem('tenantData');
+      if (stored) setTenant(JSON.parse(stored));
     } catch (error) {
       console.error('Error loading stored tenant:', error);
     } finally {
@@ -55,41 +50,36 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const login = async (phone: string, room: string): Promise<{ success: boolean; error?: string }> => {
+  const login = async (phone: string, password: string): Promise<{ success: boolean; error?: string }> => {
     try {
-      // Query tenants collection
+      // password is the roomCode (e.g., "SR-12")
       const q = query(
         tenantsCollection,
         where('phone', '==', phone),
-        where('room', '==', room.toUpperCase()),
+        where('roomCode', '==', password.toUpperCase()),
         where('status', '==', 'active')
       );
-      
       const snapshot = await getDocs(q);
-      
       if (!snapshot.empty) {
         const docRef = snapshot.docs[0];
-        const tenantData = docRef.data();
-        const tenantId = docRef.id;
-        
+        const data = docRef.data();
         const tenantInfo: TenantData = {
-          id: tenantId,
-          name: tenantData.name,
-          phone: tenantData.phone,
-          room: tenantData.room,
-          roomCode: tenantData.roomCode,
-          monthlyRent: tenantData.monthlyRent,
-          balance: tenantData.balance || 0,
-          propertyId: tenantData.propertyId,
-          userId: tenantData.userId,
-          status: tenantData.status,
+          id: docRef.id,
+          name: data.name,
+          phone: data.phone,
+          room: data.room,
+          roomCode: data.roomCode,
+          monthlyRent: data.monthlyRent,
+          balance: data.balance || 0,
+          propertyId: data.propertyId,
+          landlordId: data.landlordId,   // ✅ store landlordId
+          status: data.status,
         };
-        
         setTenant(tenantInfo);
         await AsyncStorage.setItem('tenantData', JSON.stringify(tenantInfo));
         return { success: true };
       } else {
-        return { success: false, error: 'No active tenant found with these details' };
+        return { success: false, error: 'No active tenant found. Check phone and room code (password).' };
       }
     } catch (error: any) {
       console.error('Login error:', error);

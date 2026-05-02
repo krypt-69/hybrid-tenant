@@ -1,32 +1,36 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/firebase';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function DashboardScreen({ navigation }) {
   const { tenant, logout } = useAuth();
   const [balance, setBalance] = useState(tenant?.balance || 0);
+  const [propertyName, setPropertyName] = useState('');
   const [loading, setLoading] = useState(true);
 
-  // Real-time balance listener
   useEffect(() => {
     if (!tenant?.id) return;
 
-    setLoading(true);
-    // Listen for real-time updates to tenant's balance
-    const unsubscribe = onSnapshot(doc(db, 'tenants', tenant.id), (docSnapshot) => {
-      if (docSnapshot.exists()) {
-        const updatedData = docSnapshot.data();
-        setBalance(updatedData.balance || 0);
+    const fetchPropertyName = async () => {
+      if (tenant?.propertyId) {
+        const propRef = doc(db, 'properties', tenant.propertyId);
+        const propSnap = await getDoc(propRef);
+        if (propSnap.exists()) setPropertyName(propSnap.data().name || 'Property');
       }
+    };
+    fetchPropertyName();
+
+    const unsubscribe = onSnapshot(doc(db, 'tenants', tenant.id), (docSnap) => {
+      if (docSnap.exists()) setBalance(docSnap.data().balance || 0);
       setLoading(false);
     }, (error) => {
-      console.error('Error listening to balance updates:', error);
+      console.error('Balance listener error:', error);
       setLoading(false);
     });
 
-    // Cleanup listener on component unmount
     return () => unsubscribe();
   }, [tenant?.id]);
 
@@ -35,114 +39,92 @@ export default function DashboardScreen({ navigation }) {
     navigation.replace('Login');
   };
 
-  // Calculate next due date (1st of next month)
-  const getNextDueDate = () => {
-    const today = new Date();
-    let nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-    
-    // If today is after the 1st, show next month's 1st
-    if (today.getDate() > 1) {
-      nextMonth = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-    }
-    
-    return nextMonth.toLocaleDateString('en-KE', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-  };
-
-  // Check if payment is overdue
-  const isOverdue = () => {
-    if (balance <= 0) return false;
-    const today = new Date();
-    const dueDate = new Date(today.getFullYear(), today.getMonth(), 1);
-    return today > dueDate;
-  };
+  // Determine balance status
+  const isOverpaid = balance < 0;
+  const isArrears = balance > 0;
+  const absoluteBalance = Math.abs(balance);
+  const balanceColor = isOverpaid ? '#00FFC4' : (isArrears ? '#CC001B' : '#27ae60');
+  const balanceStatusText = isOverpaid ? 'Overpaid / Credit' : (isArrears ? 'Arrears Due' : 'Fully Paid');
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Dashboard</Text>
-      
-      <View style={styles.welcomeCard}>
-        <Text style={styles.welcome}>Welcome, {tenant?.name}!</Text>
-        <Text style={styles.room}>Room: {tenant?.roomCode}</Text>
+    <ScrollView style={styles.container}>
+      {/* Green header with tenant info */}
+      <View style={styles.header}>
+        <Text style={styles.welcome}>Hello, {tenant?.name}!</Text>
+        <Text style={styles.property}>{propertyName || 'Loading...'} • {tenant?.roomCode}</Text>
       </View>
 
+      {/* Balance Card */}
       <View style={styles.balanceCard}>
         {loading ? (
           <ActivityIndicator size="large" color="#27ae60" />
         ) : (
           <>
             <Text style={styles.balanceLabel}>Current Balance</Text>
-            <Text style={[styles.balanceAmount, balance === 0 ? styles.balancePaid : styles.balanceDue]}>
-              KES {balance?.toLocaleString()}
+            <Text style={[styles.balanceAmount, { color: balanceColor }]}>
+              KES {absoluteBalance.toLocaleString()}
             </Text>
-            {balance === 0 ? (
-              <Text style={styles.paidText}>✅ Fully Paid!</Text>
-            ) : (
-              <Text style={styles.dueText}>⚠️ Amount Due</Text>
-            )}
-            {isOverdue() && balance > 0 && (
-              <Text style={styles.overdueText}>❗ OVERDUE - Please pay immediately</Text>
-            )}
+            <Text style={[styles.balanceStatus, { color: balanceColor }]}>
+              {balanceStatusText}
+            </Text>
+            {isArrears && <Text style={styles.overdueHint}>❗ Please clear arrears by 1st of next month</Text>}
+            {isOverpaid && <Text style={styles.creditHint}>✅ You have credit – next rent will be reduced</Text>}
           </>
         )}
       </View>
 
-      <View style={styles.infoCard}>
-        <Text style={styles.infoLabel}>Monthly Rent</Text>
-        <Text style={styles.infoValue}>KES {tenant?.monthlyRent?.toLocaleString()}</Text>
-        
-        <Text style={styles.infoLabel}>Next Due Date</Text>
-        <Text style={styles.infoValue}>{getNextDueDate()}</Text>
+      {/* Info Row: Monthly Rent & Next Due Date */}
+      <View style={styles.infoRow}>
+        <View style={styles.infoItem}>
+          <Text style={styles.infoLabel}>📅 Monthly Rent</Text>
+          <Text style={styles.infoValue}>KES {tenant?.monthlyRent?.toLocaleString()}</Text>
+        </View>
+        <View style={styles.infoItem}>
+          <Text style={styles.infoLabel}>📆 Next Due</Text>
+          <Text style={styles.infoValue}>1st of next month</Text>
+        </View>
       </View>
 
-      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-        <Text style={styles.logoutText}>Logout</Text>
-      </TouchableOpacity>
-    </View>
+      {/* Quick Actions */}
+      <View style={styles.actionsSection}>
+        <Text style={styles.sectionTitle}>Quick Actions</Text>
+        <View style={styles.actionsRow}>
+          <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('History')}>
+            <Ionicons name="receipt-outline" size={24} color="#27ae60" />
+            <Text style={styles.actionText}>Payment History</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('Complaints')}>
+            <Ionicons name="chatbubble-outline" size={24} color="#27ae60" />
+            <Text style={styles.actionText}>Submit Complaint</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.actionButton} onPress={handleLogout}>
+            <Ionicons name="log-out-outline" size={24} color="#e74c3c" />
+            <Text style={[styles.actionText, { color: '#e74c3c' }]}>Logout</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: 20,
-    backgroundColor: '#f5f5f5',
+  container: { flex: 1, backgroundColor: '#f5f5f5' },
+  header: {
+    backgroundColor: '#27ae60',
+    paddingTop: 50,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#27ae60',
-    marginBottom: 20,
-  },
-  welcomeCard: {
-    backgroundColor: '#fff',
-    borderRadius: 12,
-    padding: 20,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  welcome: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: '#2c3e50',
-    marginBottom: 8,
-  },
-  room: {
-    fontSize: 16,
-    color: '#7f8c8d',
-  },
+  welcome: { fontSize: 22, fontWeight: 'bold', color: '#fff', marginBottom: 4 },
+  property: { fontSize: 14, color: '#fff', opacity: 0.9 },
   balanceCard: {
     backgroundColor: '#fff',
-    borderRadius: 12,
+    marginHorizontal: 16,
+    marginTop: -20,
     padding: 20,
-    marginBottom: 16,
+    borderRadius: 16,
     alignItems: 'center',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -150,74 +132,44 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
-  balanceLabel: {
-    fontSize: 16,
-    color: '#7f8c8d',
-    marginBottom: 8,
+  balanceLabel: { fontSize: 14, color: '#7f8c8d', marginBottom: 8 },
+  balanceAmount: { fontSize: 40, fontWeight: 'bold', marginBottom: 4 },
+  balanceStatus: { fontSize: 16, fontWeight: '600', marginBottom: 8 },
+  overdueHint: { fontSize: 12, color: '#CC001B', marginTop: 8 },
+  creditHint: { fontSize: 12, color: '#00FFC4', marginTop: 8 },
+  infoRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginHorizontal: 16,
+    marginTop: 20,
+    gap: 12,
   },
-  balanceAmount: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  balancePaid: {
-    color: '#27ae60',
-  },
-  balanceDue: {
-    color: '#e74c3c',
-  },
-  paidText: {
-    fontSize: 16,
-    color: '#27ae60',
-    fontWeight: '600',
-  },
-  dueText: {
-    fontSize: 16,
-    color: '#e74c3c',
-    fontWeight: '600',
-  },
-  overdueText: {
-    fontSize: 14,
-    color: '#fff',
-    backgroundColor: '#e74c3c',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 6,
-    marginTop: 8,
-    fontWeight: '600',
-  },
-  infoCard: {
+  infoItem: {
+    flex: 1,
     backgroundColor: '#fff',
+    padding: 16,
     borderRadius: 12,
-    padding: 20,
-    marginBottom: 20,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  infoLabel: {
-    fontSize: 14,
-    color: '#7f8c8d',
-    marginBottom: 4,
-  },
-  infoValue: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: '#2c3e50',
-    marginBottom: 12,
-  },
-  logoutButton: {
-    backgroundColor: '#e74c3c',
-    padding: 15,
-    borderRadius: 10,
     alignItems: 'center',
-    marginTop: 'auto',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    elevation: 2,
   },
-  logoutText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
+  infoLabel: { fontSize: 12, color: '#7f8c8d', marginBottom: 4 },
+  infoValue: { fontSize: 16, fontWeight: '600', color: '#2c3e50' },
+  actionsSection: { marginHorizontal: 16, marginTop: 24, marginBottom: 30 },
+  sectionTitle: { fontSize: 18, fontWeight: '600', color: '#2c3e50', marginBottom: 12 },
+  actionsRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  actionButton: {
+    flex: 1,
+    backgroundColor: '#fff',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    elevation: 2,
   },
+  actionText: { fontSize: 12, marginTop: 6, color: '#2c3e50', fontWeight: '500' },
 });

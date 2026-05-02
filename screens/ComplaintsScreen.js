@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { db, complaintsCollection } from '../lib/firebase';
 import { addDoc, query, where, getDocs, Timestamp } from 'firebase/firestore';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function ComplaintsScreen() {
   const [complaints, setComplaints] = useState([]);
@@ -26,19 +27,10 @@ export default function ComplaintsScreen() {
 
   const fetchComplaints = async () => {
     if (!tenant?.id) return;
-    
     try {
-      // Remove orderBy to avoid needing index
-      const q = query(
-        complaintsCollection,
-        where('tenantId', '==', tenant.id)
-      );
+      const q = query(complaintsCollection, where('tenantId', '==', tenant.id));
       const snapshot = await getDocs(q);
-      let complaintsList = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
-      // Sort manually on client side (newest first)
+      let complaintsList = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       complaintsList.sort((a, b) => {
         const dateA = a.createdAt?.toDate ? a.createdAt.toDate() : new Date(a.createdAt);
         const dateB = b.createdAt?.toDate ? b.createdAt.toDate() : new Date(b.createdAt);
@@ -62,12 +54,10 @@ export default function ComplaintsScreen() {
       Alert.alert('Error', 'Please enter your complaint message');
       return;
     }
-
     if (message.length > 500) {
-      Alert.alert('Error', 'Complaint message cannot exceed 500 characters');
+      Alert.alert('Error', 'Complaint cannot exceed 500 characters');
       return;
     }
-
     setSubmitting(true);
     try {
       await addDoc(complaintsCollection, {
@@ -77,15 +67,15 @@ export default function ComplaintsScreen() {
         message: message.trim(),
         status: 'open',
         createdAt: Timestamp.now(),
-        userId: tenant.userId || '',
+        landlordId: tenant.landlordId,
         propertyId: tenant.propertyId,
       });
       setMessage('');
-      Alert.alert('Success', 'Your complaint has been submitted');
-      fetchComplaints(); // Refresh the list
+      Alert.alert('Success', 'Complaint submitted');
+      fetchComplaints();
     } catch (error) {
-      console.error('Error submitting complaint:', error);
-      Alert.alert('Error', 'Failed to submit complaint. Please try again.');
+      console.error(error);
+      Alert.alert('Error', 'Failed to submit complaint');
     } finally {
       setSubmitting(false);
     }
@@ -98,20 +88,15 @@ export default function ComplaintsScreen() {
 
   const getStatusBadge = (status) => {
     if (status === 'open') {
-      return <Text style={[styles.statusBadge, styles.statusOpen]}>🟡 Open</Text>;
-    } else {
-      return <Text style={[styles.statusBadge, styles.statusResolved]}>🟢 Resolved</Text>;
+      return <View style={[styles.statusBadge, styles.statusOpen]}><Text style={styles.statusText}>Open</Text></View>;
     }
+    return <View style={[styles.statusBadge, styles.statusResolved]}><Text style={styles.statusText}>Resolved</Text></View>;
   };
 
   const formatDate = (timestamp) => {
-    if (!timestamp) return 'Unknown date';
+    if (!timestamp) return 'Unknown';
     const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-KE', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
+    return date.toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
   };
 
   const renderComplaint = ({ item }) => (
@@ -122,16 +107,14 @@ export default function ComplaintsScreen() {
       </View>
       <Text style={styles.complaintMessage}>{item.message}</Text>
       {item.status === 'resolved' && item.resolvedAt && (
-        <Text style={styles.resolvedText}>
-          Resolved on: {formatDate(item.resolvedAt)}
-        </Text>
+        <Text style={styles.resolvedText}>✓ Resolved on {formatDate(item.resolvedAt)}</Text>
       )}
     </View>
   );
 
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
+      <View style={styles.center}>
         <ActivityIndicator size="large" color="#27ae60" />
       </View>
     );
@@ -144,53 +127,54 @@ export default function ComplaintsScreen() {
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
       <View style={styles.container}>
-        <Text style={styles.title}>Complaints</Text>
-        
-        <View style={styles.submitSection}>
-          <Text style={styles.sectionTitle}>Submit New Complaint</Text>
-          <TextInput
-            style={styles.textInput}
-            placeholder="Describe your issue here..."
-            multiline
-            numberOfLines={4}
-            value={message}
-            onChangeText={setMessage}
-            maxLength={500}
-          />
-          <View style={styles.charCounter}>
-            <Text style={styles.charCountText}>{message.length}/500</Text>
-          </View>
-          <TouchableOpacity
-            style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
-            onPress={submitComplaint}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.submitButtonText}>Submit Complaint</Text>
-            )}
-          </TouchableOpacity>
+        {/* Green header */}
+        <View style={styles.header}>
+          <Text style={styles.headerTitle}>Complaints</Text>
+          <Text style={styles.headerSubtitle}>Submit and track issues</Text>
         </View>
 
-        <View style={styles.complaintsSection}>
-          <Text style={styles.sectionTitle}>My Complaints</Text>
-          {complaints.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No complaints submitted yet</Text>
+        <FlatList
+          data={complaints}
+          renderItem={renderComplaint}
+          keyExtractor={item => item.id}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          contentContainerStyle={styles.listContent}
+          ListHeaderComponent={
+            <View style={styles.submitSection}>
+              <Text style={styles.sectionTitle}>New Complaint</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="Describe your issue here..."
+                multiline
+                numberOfLines={4}
+                value={message}
+                onChangeText={setMessage}
+                maxLength={500}
+              />
+              <View style={styles.charCounter}>
+                <Text style={styles.charCountText}>{message.length}/500</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.submitButton, submitting && styles.submitButtonDisabled]}
+                onPress={submitComplaint}
+                disabled={submitting}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#fff" />
+                ) : (
+                  <Text style={styles.submitButtonText}>Submit Complaint</Text>
+                )}
+              </TouchableOpacity>
             </View>
-          ) : (
-            <FlatList
-              data={complaints}
-              renderItem={renderComplaint}
-              keyExtractor={item => item.id}
-              refreshControl={
-                <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-              }
-              contentContainerStyle={styles.listContent}
-            />
-          )}
-        </View>
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Ionicons name="chatbubble-outline" size={60} color="#bdc3c7" />
+              <Text style={styles.emptyText}>No complaints yet</Text>
+              <Text style={styles.emptySubtext}>Your submitted complaints will appear here</Text>
+            </View>
+          }
+        />
       </View>
     </KeyboardAvoidingView>
   );
@@ -199,29 +183,42 @@ export default function ComplaintsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#f8f9fa',
   },
-  title: {
+  header: {
+    backgroundColor: '#27ae60',
+    paddingTop: 50,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+  },
+  headerTitle: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#27ae60',
-    padding: 20,
-    paddingBottom: 10,
+    color: '#fff',
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    color: '#fff',
+    opacity: 0.9,
+    marginTop: 4,
+  },
+  listContent: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
   },
   submitSection: {
     backgroundColor: '#fff',
-    margin: 16,
+    borderRadius: 16,
     padding: 16,
-    borderRadius: 12,
+    marginTop: 16,
+    marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.05,
     shadowRadius: 4,
-    elevation: 3,
-  },
-  complaintsSection: {
-    flex: 1,
-    marginHorizontal: 16,
+    elevation: 2,
   },
   sectionTitle: {
     fontSize: 18,
@@ -232,7 +229,7 @@ const styles = StyleSheet.create({
   textInput: {
     borderWidth: 1,
     borderColor: '#e0e0e0',
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 12,
     fontSize: 16,
     textAlignVertical: 'top',
@@ -241,7 +238,7 @@ const styles = StyleSheet.create({
   },
   charCounter: {
     alignItems: 'flex-end',
-    marginTop: 4,
+    marginTop: 6,
   },
   charCountText: {
     fontSize: 12,
@@ -249,10 +246,10 @@ const styles = StyleSheet.create({
   },
   submitButton: {
     backgroundColor: '#27ae60',
-    borderRadius: 8,
+    borderRadius: 12,
     padding: 14,
     alignItems: 'center',
-    marginTop: 12,
+    marginTop: 16,
   },
   submitButtonDisabled: {
     backgroundColor: '#95a5a6',
@@ -262,71 +259,76 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  listContent: {
-    paddingBottom: 20,
-  },
   complaintCard: {
     backgroundColor: '#fff',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.05,
     shadowRadius: 4,
-    elevation: 3,
+    elevation: 2,
   },
   complaintHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   statusBadge: {
-    fontSize: 14,
-    fontWeight: '600',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 6,
-    overflow: 'hidden',
+    borderRadius: 12,
   },
   statusOpen: {
     backgroundColor: '#fff3e0',
-    color: '#f39c12',
   },
   statusResolved: {
-    backgroundColor: '#e8f8f5',
-    color: '#27ae60',
+    backgroundColor: '#e8f5e9',
+  },
+  statusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#2c3e50',
   },
   complaintDate: {
     fontSize: 12,
     color: '#95a5a6',
   },
   complaintMessage: {
-    fontSize: 16,
+    fontSize: 15,
     color: '#2c3e50',
     lineHeight: 22,
   },
   resolvedText: {
     fontSize: 12,
     color: '#27ae60',
-    marginTop: 8,
+    marginTop: 10,
     fontStyle: 'italic',
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
   },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: 40,
+    paddingVertical: 60,
   },
   emptyText: {
-    fontSize: 16,
-    color: '#7f8c8d',
+    fontSize: 18,
+    fontWeight: '500',
+    color: '#95a5a6',
+    marginTop: 16,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#bdc3c7',
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#f8f9fa',
   },
 });

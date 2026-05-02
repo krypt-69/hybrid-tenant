@@ -2,34 +2,26 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, ActivityIndicator, RefreshControl } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { db, paymentsCollection } from '../lib/firebase';
-import { query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs } from 'firebase/firestore';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function HistoryScreen() {
+  const { tenant } = useAuth();
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const { tenant } = useAuth();
 
   const fetchPayments = async () => {
     if (!tenant?.id) return;
-    
     try {
-      // Remove orderBy to avoid needing index
-      const q = query(
-        paymentsCollection,
-        where('tenantId', '==', tenant.id)
-      );
+      const q = query(collection(db, 'payments'), where('tenantId', '==', tenant.id));
       const snapshot = await getDocs(q);
       let paymentsList = snapshot.docs.map(doc => ({
         id: doc.id,
-        ...doc.data()
+        ...doc.data(),
+        date: doc.data().date?.toDate() || new Date(),
       }));
-      // Sort manually on client side (newest first)
-      paymentsList.sort((a, b) => {
-        const dateA = a.date?.toDate ? a.date.toDate() : new Date(a.date);
-        const dateB = b.date?.toDate ? b.date.toDate() : new Date(b.date);
-        return dateB - dateA;
-      });
+      paymentsList.sort((a, b) => b.date - a.date);
       setPayments(paymentsList);
     } catch (error) {
       console.error('Error fetching payments:', error);
@@ -48,43 +40,41 @@ export default function HistoryScreen() {
     fetchPayments();
   };
 
+  const formatDate = (date) => {
+    return date.toLocaleDateString('en-KE', { year: 'numeric', month: 'short', day: 'numeric' });
+  };
+
+  const formatCurrency = (amount) => `KES ${amount?.toLocaleString() || 0}`;
+
   const getSourceIcon = (source) => {
-    switch(source) {
-      case 'mpesa': return '📱 M-Pesa';
-      case 'manual': return '✍️ Manual';
-      case 'whatsapp': return '💬 WhatsApp';
-      default: return '💰 Other';
+    switch(source?.toLowerCase()) {
+      case 'mpesa': return 'logo-google'; // or 'cash-outline'
+      case 'manual': return 'create-outline';
+      default: return 'card-outline';
     }
   };
 
-  const formatDate = (timestamp) => {
-    if (!timestamp) return 'Unknown date';
-    const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-    return date.toLocaleDateString('en-KE', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
-  };
-
   const renderPayment = ({ item }) => (
-    <View style={styles.paymentCard}>
-      <View style={styles.paymentHeader}>
-        <Text style={styles.amount}>KES {item.amount?.toLocaleString()}</Text>
-        <Text style={styles.source}>{getSourceIcon(item.source)}</Text>
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <View style={styles.amountContainer}>
+          <Text style={styles.amount}>{formatCurrency(item.amount)}</Text>
+          <View style={styles.sourceBadge}>
+            <Ionicons name={getSourceIcon(item.source)} size={14} color="#27ae60" />
+            <Text style={styles.sourceText}>{item.source?.toUpperCase() || 'MANUAL'}</Text>
+          </View>
+        </View>
+        <Text style={styles.date}>{formatDate(item.date)}</Text>
       </View>
-      <Text style={styles.date}>{formatDate(item.date)}</Text>
       {item.transactionCode && (
-        <Text style={styles.transactionCode}>Code: {item.transactionCode}</Text>
+        <Text style={styles.code}>Transaction: {item.transactionCode}</Text>
       )}
     </View>
   );
 
   if (loading) {
     return (
-      <View style={styles.centerContainer}>
+      <View style={styles.center}>
         <ActivityIndicator size="large" color="#27ae60" />
       </View>
     );
@@ -92,20 +82,26 @@ export default function HistoryScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Payment History</Text>
+      {/* Green header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Payment History</Text>
+        <Text style={styles.headerSubtitle}>All your transactions</Text>
+      </View>
+
       {payments.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Text style={styles.emptyText}>No payment records found</Text>
+        <View style={styles.empty}>
+          <Ionicons name="receipt-outline" size={60} color="#bdc3c7" />
+          <Text style={styles.emptyText}>No payments recorded</Text>
+          <Text style={styles.emptySubtext}>Your payment history will appear here</Text>
         </View>
       ) : (
         <FlatList
           data={payments}
           renderItem={renderPayment}
           keyExtractor={item => item.id}
-          refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-          }
-          contentContainerStyle={styles.listContent}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
         />
       )}
     </View>
@@ -115,66 +111,106 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#f8f9fa',
   },
-  title: {
+  header: {
+    backgroundColor: '#27ae60',
+    paddingTop: 50,
+    paddingBottom: 20,
+    paddingHorizontal: 20,
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
+  },
+  headerTitle: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#27ae60',
-    padding: 20,
-    paddingBottom: 10,
+    color: '#fff',
   },
-  listContent: {
-    padding: 16,
+  headerSubtitle: {
+    fontSize: 14,
+    color: '#fff',
+    opacity: 0.9,
+    marginTop: 4,
   },
-  paymentCard: {
+  list: {
+    paddingHorizontal: 16,
+    paddingBottom: 20,
+    paddingTop: 16,
+  },
+  card: {
     backgroundColor: '#fff',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.05,
     shadowRadius: 4,
-    elevation: 3,
+    elevation: 2,
   },
-  paymentHeader: {
+  cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+  },
+  amountContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   amount: {
     fontSize: 18,
     fontWeight: 'bold',
+    color: '#2c3e50',
+  },
+  sourceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e8f5e9',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    gap: 4,
+  },
+  sourceText: {
+    fontSize: 11,
+    fontWeight: '600',
     color: '#27ae60',
   },
-  source: {
-    fontSize: 14,
-    color: '#7f8c8d',
-  },
   date: {
-    fontSize: 14,
-    color: '#2c3e50',
-    marginBottom: 4,
-  },
-  transactionCode: {
     fontSize: 12,
     color: '#95a5a6',
   },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f5f5f5',
+  code: {
+    fontSize: 11,
+    color: '#7f8c8d',
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
   },
-  emptyContainer: {
+  center: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: '#f8f9fa',
+  },
+  empty: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 40,
   },
   emptyText: {
-    fontSize: 16,
-    color: '#7f8c8d',
+    fontSize: 18,
+    fontWeight: '500',
+    color: '#95a5a6',
+    marginTop: 16,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: '#bdc3c7',
+    marginTop: 8,
+    textAlign: 'center',
   },
 });
